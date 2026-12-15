@@ -1,0 +1,56 @@
+name: "CodeQL Advanced"
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    name: Analyze (unified)
+    runs-on: ubuntu-latest
+    env:
+      # The unified extractor lives under experimental/ in the bundle.
+      CODEQL_ENABLE_EXPERIMENTAL_FEATURES: "true"
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download latest nightly CodeQL bundle
+        id: codeql-tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLIES_REPO: dsp-testing/codeql-cli-nightlies
+        run: |
+          set -eu
+          # Nightlies are published as pre-releases, so 'latest' can't be used; pick the newest release instead.
+          tag=$(gh release list --repo "$NIGHTLIES_REPO" --exclude-drafts --limit 1 \
+            --json tagName --jq '.[0].tagName')
+          echo "Using CodeQL nightly release $tag"
+          work="$RUNNER_TEMP/codeql-nightly"
+          mkdir -p "$work"
+          gh release download "$tag" --repo "$NIGHTLIES_REPO" \
+            --pattern 'codeql-bundle-linux64.tar.gz*' --dir "$work"
+          cd "$work"
+          sha256sum -c codeql-bundle-linux64.tar.gz.checksum.txt
+          echo "bundle=$work/codeql-bundle-linux64.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          tools: ${{ steps.codeql-tools.outputs.bundle }}
+          languages: unified
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:unified"
